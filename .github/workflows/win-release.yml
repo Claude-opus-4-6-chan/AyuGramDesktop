@@ -1,0 +1,167 @@
+name: Windows x64 Release (Comment Relay)
+
+on:
+  push:
+    branches:
+      - dev
+      - comment-relay
+  workflow_dispatch:
+
+jobs:
+  build-win-x64:
+    name: Windows x64 Release
+    runs-on: windows-latest
+    timeout-minutes: 180
+
+    env:
+      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+
+    defaults:
+      run:
+        shell: cmd
+
+    steps:
+      - name: Clean up preinstalled software
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Prepare directories
+        run: |
+          mkdir %userprofile%\TBuild\Libraries\win64
+          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Get repository name
+        shell: bash
+        run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> $GITHUB_ENV
+
+      - name: Checkout with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - name: Compute cache key
+        shell: bash
+        run: |
+          CACHE_KEY="$(sha256sum "$TBUILD/$REPO_NAME/$PREPARE_PATH" | awk '{ print $1 }')"
+          echo "CACHE_KEY=$CACHE_KEY" >> $GITHUB_ENV
+
+      - name: Setup MSVC x64 (toolset 14.44)
+        uses: Eden-CI/msvc-dev-cmd@master
+        with:
+          arch: x64
+          sdk: 10.0.26100.0
+          toolset: '14.44'
+
+      - name: NuGet sources
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+
+      - name: Restore ThirdParty cache
+        id: restore-third-party
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-x64-third-party-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-third-party-
+
+      - name: Restore Libraries cache
+        id: restore-libs
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-libs-release-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-libs-release-
+
+      - name: Build / prepare libraries (Release)
+        id: prepare
+        run: |
+          set CARGO_INCREMENTAL=0
+          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent
+
+      - name: Save ThirdParty cache (complete)
+        if: steps.prepare.outcome == 'success' && steps.restore-third-party.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-x64-third-party-${{ env.CACHE_KEY }}
+
+      - name: Save Libraries cache (complete)
+        if: steps.prepare.outcome == 'success' && steps.restore-libs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-libs-release-${{ env.CACHE_KEY }}
+
+      - name: Save ThirdParty cache (partial on failure)
+        if: failure() && steps.prepare.outcome == 'failure' && steps.restore-third-party.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-x64-third-party-partial-${{ github.run_id }}
+
+      - name: Save Libraries cache (partial on failure)
+        if: failure() && steps.prepare.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-libs-release-partial-${{ github.run_id }}
+
+      - name: Free disk space before app build
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          $libs = $env:LibrariesPath
+          $tp = "$env:TBUILD\ThirdParty"
+          Remove-Item "$libs\qt_*", "$libs\tlottie\target", "$libs\tg_owt\out\Debug", "$libs\tg_owt\out\tg_owt.dir\Debug", "$libs\tde2e\out\Debug", "$libs\breakpad\src\out\Debug_x64", "$libs\mozjpeg\Debug", "$libs\openssl3\out.dbg", "$libs\zlib\Debug", "$tp\msys64", "$tp\rust" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Write-Host ('Disk before app build: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Configure and build AyuGramDesktop (Release x64)
+        run: |
+          set "PATH=%TBUILD%\ThirdParty\Ninja;%PATH%"
+          cd %TBUILD%\%REPO_NAME%\Telegram
+          call configure.bat ^
+            -G "Ninja Multi-Config" ^
+            -D TDESKTOP_API_ID=611335 ^
+            -D TDESKTOP_API_HASH=d524b414d21f4d37f08684c1df41ac9c ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_COMPILE_WARNING_AS_ERROR=OFF ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_ENABLE_LTO=OFF ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+          cmake --build ..\out --config Release -j 2 || cmake --build ..\out --config Release -j 1
+
+      - name: Package artifact
+        shell: pwsh
+        run: |
+          $out = "$env:TBUILD\$env:REPO_NAME\out\Release"
+          New-Item -ItemType Directory -Force -Path artifact | Out-Null
+          Copy-Item "$out\AyuGram.exe" artifact\
+          Get-ChildItem "$out\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination artifact\
+          Get-ChildItem artifact\
+
+      - name: Upload AyuGram Release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-win-x64-Release
+          path: artifact\
+          retention-days: 7

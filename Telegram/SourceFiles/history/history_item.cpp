@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 
 #include "api/api_premium.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "api/api_sensitive_content.h"
 #include "api/api_text_entities.h"
 #include "api/api_transcribes.h"
@@ -589,8 +590,13 @@ HistoryItem::HistoryItem(
 	MessageFlags localFlags)
 : HistoryItem(history, {
 	.id = id,
-	.flags = FlagsFromMTP(id, data.vflags().v, localFlags),
-	.from = data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0),
+	.flags = CommentRelay::RewriteFlags(
+		history,
+		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0),
+		FlagsFromMTP(id, data.vflags().v, localFlags)),
+	.from = CommentRelay::RewriteFrom(
+		history,
+		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0)),
 	.date = data.vdate().v,
 	.scheduleRepeatPeriod = data.vschedule_repeat_period().value_or_empty(),
 	.shortcutId = data.vquick_reply_shortcut_id().value_or_empty(),
