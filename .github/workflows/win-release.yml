@@ -48,8 +48,44 @@ jobs:
       - name: Checkout with submodules
         uses: actions/checkout@v4
         with:
+          fetch-depth: 50
           submodules: recursive
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - name: Restore git mtime for incremental Ninja builds
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, subprocess
+          root = os.path.join(os.environ["TBUILD"], os.environ["REPO_NAME"])
+          base_ts = 1767225600  # 2026-01-01T00:00:00Z
+          for dirpath, dirnames, filenames in os.walk(root):
+              dirnames[:] = [d for d in dirnames if d not in (".git", "out")]
+              for fn in filenames:
+                  p = os.path.join(dirpath, fn)
+                  try:
+                      os.utime(p, (base_ts, base_ts))
+                  except OSError:
+                      pass
+          out = subprocess.check_output(
+              ["git", "-C", root, "log", "-n", "30", "--reverse", "--format=COMMIT %ct", "--name-only"],
+              text=True, encoding="utf-8", errors="replace",
+          )
+          cur_ts = base_ts
+          touched = 0
+          for line in out.splitlines():
+              if line.startswith("COMMIT "):
+                  cur_ts = int(line.split()[1])
+              elif line.strip():
+                  p = os.path.join(root, line.strip().replace("/", os.sep))
+                  if os.path.isfile(p):
+                      try:
+                          os.utime(p, (cur_ts, cur_ts))
+                          touched += 1
+                      except OSError:
+                          pass
+          print(f"Restored mtime for {touched} recent file touches")
+          PY
 
       - name: Compute cache key
         shell: bash
@@ -134,7 +170,17 @@ jobs:
           Write-Host ('Disk before app build: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
           exit 0
 
+      - name: Restore Ninja app build cache
+        id: restore-app-build
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
+          key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-
+
       - name: Configure and build AyuGramDesktop (Release x64)
+        id: build-app
         run: |
           set "PATH=%TBUILD%\ThirdParty\Ninja;%PATH%"
           cd %TBUILD%\%REPO_NAME%\Telegram
@@ -158,6 +204,22 @@ jobs:
           Copy-Item "$out\AyuGram.exe" artifact\
           Get-ChildItem "$out\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination artifact\
           Get-ChildItem artifact\
+
+      - name: Prune executable before saving Ninja build cache
+        if: always() && steps.build-app.outcome != 'skipped'
+        shell: pwsh
+        run: |
+          $outDir = "$env:TBUILD\$env:REPO_NAME\out"
+          Remove-Item "$outDir\Release\AyuGram.exe", "$outDir\Release\*.pdb", "$outDir\Release\*.ilk" -Force -ErrorAction SilentlyContinue
+          exit 0
+
+      - name: Save Ninja app build cache
+        if: always() && steps.build-app.outcome != 'skipped' && steps.restore-app-build.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
+          key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-${{ github.sha }}
 
       - name: Upload AyuGram Release artifact
         uses: actions/upload-artifact@v4
