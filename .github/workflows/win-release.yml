@@ -121,6 +121,17 @@ jobs:
           key: ${{ runner.OS }}-x64-libs-release-${{ env.CACHE_KEY }}
           restore-keys: ${{ runner.OS }}-x64-libs-release-
 
+      - name: Prune partial intermediates before prepare
+        if: steps.restore-libs.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          $libs = $env:LibrariesPath
+          Remove-Item "$libs\qt_*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Write-Host ('Disk before prepare: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
       - name: Build / prepare libraries (Release)
         id: prepare
         run: |
