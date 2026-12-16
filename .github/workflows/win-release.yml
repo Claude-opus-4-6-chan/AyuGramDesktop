@@ -127,8 +127,8 @@ jobs:
         run: |
           $before = (Get-PSDrive C).Free / 1GB
           $libs = $env:LibrariesPath
-          Remove-Item "$libs\qt_*" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Remove-Item "$libs\qt_*\*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\Qt-[^\\]+\\' -and $_.FullName -notmatch '\\objects-' } | Remove-Item -Force -ErrorAction SilentlyContinue
           Write-Host ('Disk before prepare: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
           exit 0
 
@@ -146,9 +146,8 @@ jobs:
         run: |
           $before = (Get-PSDrive C).Free / 1GB
           $libs = $env:LibrariesPath
-          $tp = "$env:TBUILD\ThirdParty"
-          Remove-Item "$libs\qt_*", "$libs\tlottie\target", "$libs\tg_owt\out\Debug", "$libs\tg_owt\out\tg_owt.dir\Debug", "$libs\tde2e\out\Debug", "$libs\breakpad\src\out\Debug_x64", "$libs\mozjpeg\Debug", "$libs\openssl3\out.dbg", "$libs\zlib\Debug", "$tp\msys64", "$tp\rust" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Remove-Item "$libs\qt_*\*", "$libs\tdesktop_rust\target", "$libs\wallet-engine\bindgen\cpp\target", "$libs\tg_owt\out\Debug", "$libs\tg_owt\out\tg_owt.dir\Debug", "$libs\tde2e\out\Debug", "$libs\breakpad\src\out\Debug_x64", "$libs\mozjpeg\Debug", "$libs\openssl3\out.dbg", "$libs\zlib\Debug" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\Qt-[^\\]+\\' -and $_.FullName -notmatch '\\objects-' } | Remove-Item -Force -ErrorAction SilentlyContinue
           Write-Host ('Disk after complete prune: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
           exit 0
 
@@ -157,8 +156,8 @@ jobs:
         shell: pwsh
         run: |
           $libs = $env:LibrariesPath
-          Remove-Item "$libs\qt_*" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Remove-Item "$libs\qt_*\*" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Path $libs -Recurse -Include *.obj,*.o,*.pdb,*.ilk,*.tlog,*.iobj,*.ipdb,*.pch -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\Qt-[^\\]+\\' -and $_.FullName -notmatch '\\objects-' } | Remove-Item -Force -ErrorAction SilentlyContinue
           exit 0
 
       - name: Save ThirdParty cache (complete)
@@ -232,7 +231,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifact | Out-Null
           Copy-Item "$out\AyuGram.exe" artifact\
           Get-ChildItem "$out\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination artifact\
-          Get-ChildItem artifact\
+          if (Test-Path "$out\modules\x64\d3d\d3dcompiler_47.dll") {
+            New-Item -ItemType Directory -Force -Path "artifact\modules\x64\d3d" | Out-Null
+            Copy-Item "$out\modules\x64\d3d\d3dcompiler_47.dll" "artifact\modules\x64\d3d\"
+          }
+          Get-ChildItem artifact\ -Recurse
 
       - name: Prune executable before saving Ninja build cache
         if: always() && steps.build-app.outcome != 'skipped'
@@ -242,13 +245,21 @@ jobs:
           Remove-Item "$outDir\Release\AyuGram.exe", "$outDir\Release\*.pdb", "$outDir\Release\*.ilk" -Force -ErrorAction SilentlyContinue
           exit 0
 
-      - name: Save Ninja app build cache
-        if: always() && steps.build-app.outcome != 'skipped' && steps.restore-app-build.outputs.cache-hit != 'true'
+      - name: Save Ninja app build cache (complete)
+        if: steps.build-app.outcome == 'success' && steps.restore-app-build.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
           key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-${{ github.sha }}
+
+      - name: Save Ninja app build cache (partial on failure)
+        if: failure() && steps.build-app.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
+          key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-partial-${{ github.run_id }}
 
       - name: Upload AyuGram Release artifact
         uses: actions/upload-artifact@v4
