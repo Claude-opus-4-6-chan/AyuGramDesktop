@@ -232,6 +232,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -3650,6 +3651,9 @@ void HistoryWidget::showHistory(
 		_membersDropdown.destroy();
 		_scrollToAnimation.stop();
 
+		if (const auto oldCh = _peer ? _peer->asChannel() : nullptr) {
+			CommentRelay::ClearChatBypass(oldCh);
+		}
 		setHistory(nullptr);
 		_list = nullptr;
 		_peer = nullptr;
@@ -4465,6 +4469,26 @@ void HistoryWidget::setupSendAsToggle() {
 		updateControlsVisibility();
 		updateControlsGeometry();
 		orderWidgets();
+	}, lifetime());
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next([=] {
+		if (_peer) {
+			refreshSendAsToggle();
+			updateControlsVisibility();
+			updateControlsGeometry();
+			orderWidgets();
+		}
+	}, lifetime());
+	CommentRelay::ChatStateUpdates(
+	) | rpl::on_next([=](ChannelId channelId) {
+		if (const auto ch = _peer ? _peer->asChannel() : nullptr) {
+			if (peerToChannel(ch->id) == channelId) {
+				refreshSendAsToggle();
+				updateControlsVisibility();
+				updateControlsGeometry();
+				orderWidgets();
+			}
+		}
 	}, lifetime());
 }
 
@@ -6591,7 +6615,24 @@ void HistoryWidget::joinChannel() {
 			_joinChannel.data(),
 			_history,
 			controller()->uiShow())) {
-		session().api().joinChannel(_peer->asChannel());
+		const auto channel = _peer->asChannel();
+		if (CommentRelay::ShouldConfirmMainJoin(channel)) {
+			const auto s = &session();
+			const auto chId = peerToChannel(channel->id);
+			controller()->show(Ui::MakeConfirmBox({
+				.text = CommentRelay::RelayTr(CommentRelay::TrKey::JoinConfirmText)
+					.arg(CommentRelay::MainAccountName()),
+				.confirmed = crl::guard(s, [=](Fn<void()> close) {
+					if (const auto ch = s->data().channelLoaded(chId)) {
+						s->api().joinChannel(ch);
+					}
+					close();
+				}),
+				.confirmText = CommentRelay::RelayTr(CommentRelay::TrKey::JoinConfirmButton),
+			}));
+			return;
+		}
+		session().api().joinChannel(channel);
 	}
 }
 
@@ -7288,6 +7329,9 @@ bool HistoryWidget::isBlocked() const {
 
 bool HistoryWidget::isJoinChannel() const {
 	if (const auto channel = _peer ? _peer->asChannel() : nullptr) {
+		if (CommentRelay::ShouldUnlockJoinToWrite(channel)) {
+			return false;
+		}
 		return !channel->amIn() && !channel->isMonoforum();
 	}
 	return false;

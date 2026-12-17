@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -318,6 +319,47 @@ mtpRequestId EditMessage(
 			std::move(done),
 			std::move(fail),
 			inputMedia);
+	}
+
+	if (!inputMedia.has_value()
+		&& !options.scheduled
+		&& !item->isBusinessShortcut()
+		&& CommentRelay::CanEditRelayedItem(item)) {
+		auto donePtr = std::make_shared<std::decay_t<DoneCallback>>(
+			std::forward<DoneCallback>(done));
+		auto failPtr = std::make_shared<std::decay_t<FailCallback>>(
+			std::forward<FailCallback>(fail));
+		const auto relayDone = [donePtr] {
+			const auto emptyApply = [] {};
+			if constexpr (WithId<DoneCallback>) {
+				(*donePtr)(emptyApply, mtpRequestId(0));
+			} else if constexpr (WithoutId<DoneCallback>) {
+				(*donePtr)(emptyApply);
+			} else if constexpr (WithoutCallback<DoneCallback>) {
+				(*donePtr)();
+			} else {
+				t_bad_callback(*donePtr);
+			}
+		};
+		const auto relayFail = [failPtr](const QString &err) {
+			if constexpr (ErrorWithId<FailCallback>) {
+				(*failPtr)(err, mtpRequestId(0));
+			} else if constexpr (ErrorWithoutId<FailCallback>) {
+				(*failPtr)(err);
+			} else if constexpr (WithoutCallback<FailCallback>) {
+				(*failPtr)();
+			} else {
+				t_bad_callback(*failPtr);
+			}
+		};
+		CommentRelay::TryRelayEditMessage(
+			item,
+			textWithEntities,
+			webpage,
+			options,
+			relayDone,
+			relayFail);
+		return mtpRequestId(0);
 	}
 
 	const auto session = &item->history()->session();

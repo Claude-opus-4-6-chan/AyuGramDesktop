@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -1484,6 +1485,9 @@ std::optional<Reaction> Reactions::parse(const MTPAvailableEffect &entry) {
 }
 
 void Reactions::send(not_null<HistoryItem*> item, bool addToRecent) {
+	if (CommentRelay::TryRelayReaction(item, addToRecent)) {
+		return;
+	}
 	const auto id = item->fullId();
 	auto &api = _owner->session().api();
 	auto i = _sentRequests.find(id);
@@ -2318,6 +2322,9 @@ bool MessageReactions::change(
 			_paid->top = std::move(paidTop);
 			changed = true;
 		}
+	}
+	if (CommentRelay::ApplyAltReactions(_item, _list, _recent)) {
+		changed = true;
 	}
 	return changed;
 }

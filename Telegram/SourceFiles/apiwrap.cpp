@@ -4109,6 +4109,14 @@ FullMsgId ApiWrap::forwardMessages(
 		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
 
+	if (CommentRelay::TryRelayForwardMessages(
+			draft,
+			action,
+			successCallback,
+			sentCallback)) {
+		return {};
+	}
+
 	if (AyuForward::isFullAyuForwardNeeded(draft.items.front())) {
 		AyuForward::forwardMessages(_session, { action }, draft);
 		if (sentCallback) {
@@ -4534,6 +4542,15 @@ void ApiWrap::sendVoiceMessage(
 		bool video,
 		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action) {
+	if (CommentRelay::TryRelayVoiceMessage(
+			result,
+			waveform,
+			duration,
+			video,
+			videoSource,
+			action)) {
+		return;
+	}
 	auto scheduledAction = action;
 	applyGhostScheduling(scheduledAction, QString(), 17);
 	const auto caption = TextWithTags();
@@ -4599,6 +4616,9 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
+	if (CommentRelay::TryRelayFiles(list, type, album, action)) {
+		return;
+	}
 	const auto &ephemeral = _session->ephemeralMessages();
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;
@@ -4680,6 +4700,9 @@ void ApiWrap::sendFile(
 		const QByteArray &fileContent,
 		SendMediaType type,
 		const SendAction &action) {
+	if (CommentRelay::TryRelayFile(fileContent, type, action)) {
+		return;
+	}
 	const auto to = FileLoadTaskOptions(action);
 	auto caption = TextWithTags();
 	const auto spoiler = false;
@@ -5637,6 +5660,12 @@ void ApiWrap::sendMedia(
 		const MTPInputMedia &media,
 		Api::SendOptions options,
 		Fn<void(bool)> done) {
+	if (CommentRelay::TryBlockDirectMedia(item)) {
+		if (done) {
+			done(false);
+		}
+		return;
+	}
 	if (options.welcomeTemplate) {
 		const auto owned = _session->welcomeMessages().owns(item);
 		if (owned) {

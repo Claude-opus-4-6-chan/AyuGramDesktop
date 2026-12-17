@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/forward/ayu_forward.h"
 
 
@@ -284,7 +285,8 @@ bool CanSendAnyOf(
 		const auto allowed = channel->amIn()
 			|| ((channel->flags() & Flag::HasLink)
 				&& !(channel->flags() & Flag::JoinToWrite))
-			|| channel->isMonoforum();
+			|| channel->isMonoforum()
+			|| CommentRelay::ShouldUnlockJoinToWrite(channel);
 		if (!allowed || (forbidInForums && channel->isForum())) {
 			return false;
 		}

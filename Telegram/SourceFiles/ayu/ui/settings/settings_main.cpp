@@ -10,6 +10,7 @@
 #include "ayu/ui/settings/settings_appearance.h"
 #include "ayu/ui/settings/settings_ayu.h"
 #include "ayu/ui/settings/settings_chats.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/ui/settings/settings_comment_relay.h"
 #include "ayu/ui/settings/settings_filters.h"
 #include "ayu/ui/settings/settings_general.h"
@@ -134,7 +135,7 @@ void BuildCategories(SectionBuilder &builder) {
 		.icon = { &st::menuIconFave },
 	});
 	builder.addSectionButton({
-		.title = rpl::single(u"Comment Relay"_q),
+		.title = CommentRelay::RelayTrRpl(CommentRelay::TrKey::SectionTitle),
 		.targetSection = AyuCommentRelay::Id(),
 		.icon = { &st::menuIconChatBubble },
 	});

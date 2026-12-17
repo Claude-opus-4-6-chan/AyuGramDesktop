@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/item_text_options.h" // Ui::ItemTextOptions.
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -700,6 +701,12 @@ void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
 		std::optional<MsgId> localMessageId) {
+	if (CommentRelay::TryRelayExistingDocument(message, document)) {
+		if (document->sticker()) {
+			document->owner().stickers().incrementSticker(document);
+		}
+		return;
+	}
 	if (!document->sticker()
 		&& !document->isVideoMessage()
 		&& !document->isVoiceMessage()) {
@@ -814,6 +821,9 @@ void SendExistingPhoto(
 		MessageToSend &&message,
 		not_null<PhotoData*> photo,
 		std::optional<MsgId> localMessageId) {
+	if (CommentRelay::TryRelayExistingPhoto(message, photo)) {
+		return;
+	}
 	const auto clearReplyTo = prependPseudoReply(message);
 	if (clearReplyTo) {
 		message.action.replyTo.messageId = FullMsgId(

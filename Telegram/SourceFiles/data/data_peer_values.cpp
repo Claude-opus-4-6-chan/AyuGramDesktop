@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 
 
 namespace Data {
@@ -278,6 +279,13 @@ inline auto DefaultRestrictionValue(
 			| Flag::Creator
 			| Flag::Broadcast
 			| Flag::MonoforumDisabled;
+		const auto chId = peerToChannel(channel->id);
+		auto relayTicks = rpl::single(rpl::empty) | rpl::then(rpl::merge(
+			CommentRelay::ConfigUpdates(),
+			CommentRelay::ChatStateUpdates(
+			) | rpl::filter([chId](ChannelId id) {
+				return id == chId;
+			}) | rpl::to_empty));
 		return rpl::combine(
 			PeerFlagsValue(channel, mask),
 			AdminRightValue(
@@ -286,12 +294,14 @@ inline auto DefaultRestrictionValue(
 			channel->unrestrictedByBoostsValue(),
 			RestrictionsValue(channel, rights),
 			DefaultRestrictionsValue(channel, rights),
+			std::move(relayTicks),
 			[=](
 					ChannelDataFlags flags,
 					bool postMessagesRight,
 					bool unrestrictedByBoosts,
 					ChatRestrictions sendRestriction,
-					ChatRestrictions defaultSendRestriction) {
+					ChatRestrictions defaultSendRestriction,
+					rpl::empty_value) {
 				if (flags & Flag::MonoforumDisabled) {
 					return false;
 				}
@@ -301,7 +311,8 @@ inline auto DefaultRestrictionValue(
 				const auto allowed = !(flags & notAmInFlags)
 					|| ((flags & Flag::HasLink)
 						&& !(flags & Flag::JoinToWrite))
-					|| (flags & Flag::Monoforum);
+					|| (flags & Flag::Monoforum)
+					|| CommentRelay::ShouldUnlockJoinToWrite(channel);
 				const auto restricted = sendRestriction
 					| (defaultSendRestriction && !unrestrictedByBoosts);
 				return allowed

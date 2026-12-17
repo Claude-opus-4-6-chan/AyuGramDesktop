@@ -592,10 +592,12 @@ HistoryItem::HistoryItem(
 	.id = id,
 	.flags = CommentRelay::RewriteFlags(
 		history,
+		id,
 		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0),
 		FlagsFromMTP(id, data.vflags().v, localFlags)),
 	.from = CommentRelay::RewriteFrom(
 		history,
+		id,
 		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0)),
 	.date = data.vdate().v,
 	.scheduleRepeatPeriod = data.vschedule_repeat_period().value_or_empty(),
@@ -3558,6 +3560,9 @@ bool HistoryItem::canBeEdited() const {
 		if (isPost() && channel->canEditMessages()) {
 			return true;
 		} else if (out()) {
+			if (CommentRelay::CanEditRelayedItem(this)) {
+				return true;
+			}
 			if (isPost()) {
 				return channel->canPostMessages();
 			} else if (const auto topic = this->topic()) {
@@ -3911,7 +3916,8 @@ bool HistoryItem::canReact() const {
 	}
 	const auto peer = history()->peer;
 	return (peer->isChat() || peer->isMegagroup())
-		? !peer->amRestricted(ChatRestriction::SendReactions)
+		? (!peer->amRestricted(ChatRestriction::SendReactions)
+			|| CommentRelay::ShouldUnlockJoinToWrite(peer->asChannel()))
 		: true;
 }
 

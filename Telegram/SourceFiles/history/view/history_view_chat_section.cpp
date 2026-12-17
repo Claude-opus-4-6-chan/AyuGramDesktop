@@ -143,6 +143,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "base/unixtime.h"
@@ -1109,6 +1110,9 @@ ChatWidget::ChatWidget(
 }
 
 ChatWidget::~ChatWidget() {
+	if (const auto channel = _peer ? _peer->asChannel() : nullptr) {
+		CommentRelay::ClearChatBypass(channel);
+	}
 	// Closing a preview restores composer text, so close before members die.
 	if (const auto box = _sendFilesBox.data()) {
 		box->closeBox();
@@ -3147,6 +3151,22 @@ void ChatWidget::checkMaybeSendBotStart() {
 
 void ChatWidget::joinChannelAction() {
 	if (const auto channel = _peer->asChannel()) {
+		if (CommentRelay::ShouldConfirmMainJoin(channel)) {
+			const auto s = &session();
+			const auto chId = peerToChannel(channel->id);
+			controller()->show(Ui::MakeConfirmBox({
+				.text = CommentRelay::RelayTr(CommentRelay::TrKey::JoinConfirmText)
+					.arg(CommentRelay::MainAccountName()),
+				.confirmed = crl::guard(s, [=](Fn<void()> close) {
+					if (const auto ch = s->data().channelLoaded(chId)) {
+						s->api().joinChannel(ch);
+					}
+					close();
+				}),
+				.confirmText = CommentRelay::RelayTr(CommentRelay::TrKey::JoinConfirmButton),
+			}));
+			return;
+		}
 		session().api().joinChannel(channel);
 	} else {
 		updateControlsVisibility();
@@ -3155,6 +3175,22 @@ void ChatWidget::joinChannelAction() {
 
 void ChatWidget::joinGroupAction() {
 	if (const auto channel = _peer->asChannel()) {
+		if (CommentRelay::ShouldConfirmMainJoin(channel)) {
+			const auto s = &session();
+			const auto chId = peerToChannel(channel->id);
+			controller()->show(Ui::MakeConfirmBox({
+				.text = CommentRelay::RelayTr(CommentRelay::TrKey::JoinConfirmText)
+					.arg(CommentRelay::MainAccountName()),
+				.confirmed = crl::guard(s, [=](Fn<void()> close) {
+					if (const auto ch = s->data().channelLoaded(chId)) {
+						s->api().joinChannel(ch);
+					}
+					close();
+				}),
+				.confirmText = CommentRelay::RelayTr(CommentRelay::TrKey::JoinConfirmButton),
+			}));
+			return;
+		}
 		session().api().joinChannel(channel);
 	} else {
 		updateControlsVisibility();

@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -496,6 +497,18 @@ void BottomControls::setupPeerUpdates() {
 		refreshMuteUnmuteText();
 		updateControlsVisibility();
 	}, lifetime());
+	CommentRelay::ChatStateUpdates(
+	) | rpl::on_next([=](ChannelId channelId) {
+		if (const auto ch = _peer ? _peer->asChannel() : nullptr) {
+			if (peerToChannel(ch->id) == channelId) {
+				updateControlsVisibility();
+			}
+		}
+	}, lifetime());
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next([=] {
+		updateControlsVisibility();
+	}, lifetime());
 }
 
 void BottomControls::refreshJoinChannelText() {
@@ -622,6 +635,9 @@ bool BottomControls::isJoinChannel() const {
 		return false;
 	}
 	if (const auto channel = _peer->asChannel()) {
+		if (CommentRelay::ShouldUnlockJoinToWrite(channel)) {
+			return false;
+		}
 		return !channel->amIn() && !channel->isMonoforum();
 	}
 	return false;

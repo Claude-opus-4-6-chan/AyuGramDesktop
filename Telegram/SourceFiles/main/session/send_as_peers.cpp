@@ -8,10 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/send_as_peers.h"
 
 #include "apiwrap.h"
+#include "ayu/features/comment_relay/comment_relay.h"
+#include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "main/main_domain.h"
 #include "main/main_session.h"
 
 namespace Main {
@@ -42,10 +45,44 @@ SendAsPeers::SendAsPeers(not_null<Session*> session)
 	}) | rpl::on_next([=](not_null<PeerData*> peer, int) {
 		refresh(peer, true);
 	}, _lifetime);
+
+	CommentRelay::ChatStateUpdates(
+	) | rpl::on_next([=](ChannelId channelId) {
+		if (const auto ch = _session->data().channelLoaded(channelId)) {
+			_updates.fire({ ch, SendAsType::Message });
+		}
+	}, _lifetime);
+	const auto notifyAllMessageKeys = [=] {
+		for (const auto &[key, list] : _lists) {
+			if (key.type == SendAsType::Message) {
+				_updates.fire_copy(key);
+			}
+		}
+		for (const auto &[key, when] : _lastRequestTime) {
+			if (key.type == SendAsType::Message && !_lists.contains(key)) {
+				_updates.fire_copy(key);
+			}
+		}
+	};
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next(notifyAllMessageKeys, _lifetime);
+	if (Core::IsAppLaunched()) {
+		Core::App().domain().accountsChanges(
+		) | rpl::on_next(notifyAllMessageKeys, _lifetime);
+	}
 }
 
 bool SendAsPeers::shouldChoose(SendAsKey key) {
 	refresh(key);
+	const auto relayShow = (key.type == SendAsType::Message)
+		&& CommentRelay::ShouldShowSendAs(key.peer);
+	if (relayShow) {
+		const auto merged = CommentRelay::BuildSendAsList(key.peer, list(key));
+		if (merged.size() < 2) {
+			return false;
+		}
+		return Data::CanSendAnything(key.peer, false);
+	}
 	if (list(key).size() < 2) {
 		return false;
 	}
@@ -91,6 +128,9 @@ rpl::producer<SendAsKey> SendAsPeers::updated() const {
 void SendAsPeers::saveChosen(
 		not_null<PeerData*> peer,
 		not_null<PeerData*> chosen) {
+	if (CommentRelay::HandleSendAsSelection(peer, chosen)) {
+		return;
+	}
 	peer->session().api().request(MTPmessages_SaveDefaultSendAs(
 		peer->input(),
 		chosen->input()
