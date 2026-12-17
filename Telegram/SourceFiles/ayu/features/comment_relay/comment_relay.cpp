@@ -292,7 +292,7 @@ void LoadReactionsLocked(State &st) {
 	}
 	const auto obj = doc.object();
 	for (auto it = obj.begin(); it != obj.end(); ++it) {
-		const auto parts = it.key().split(u':'_q);
+		const auto parts = it.key().split(QChar(':'));
 		if (parts.size() != 2) {
 			continue;
 		}
@@ -983,7 +983,7 @@ void SendRawMediaViaAlt(
 		caption.entities,
 		Api::ConvertOption::SkipLocal);
 	using Flag = MTPmessages_SendMedia::Flag;
-	auto flags = Flag(0);
+	auto flags = MTPmessages_SendMedia::Flags(0);
 	if (altReplyTo) {
 		flags |= Flag::f_reply_to;
 	}
@@ -1332,7 +1332,7 @@ void ForwardViaAlt(
 	const auto kGeneralId = Data::ForumTopic::kGeneralId;
 	const auto realTopMsgId = (topicRootId == kGeneralId) ? MsgId(0) : topicRootId;
 	using Flag = MTPmessages_ForwardMessages::Flag;
-	auto flags = Flag(0);
+	auto flags = MTPmessages_ForwardMessages::Flags(0);
 	if (realTopMsgId > 0) {
 		flags |= Flag::f_top_msg_id;
 	}
@@ -3081,7 +3081,7 @@ bool TryRelayForwardMessages(
 				sentRandomSet.emplace(rid);
 			}
 			using Flag = MTPmessages_ForwardMessages::Flag;
-			auto dmFlags = Flag::f_silent;
+			auto dmFlags = MTPmessages_ForwardMessages::Flags(Flag::f_silent);
 			if (!effectiveKeepHeader || dropAuthor) {
 				dmFlags |= Flag::f_drop_author;
 			}

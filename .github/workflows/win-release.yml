@@ -200,6 +200,7 @@ jobs:
           key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-
+            ${{ runner.OS }}-x64-app-build-
 
       - name: Configure and build AyuGramDesktop (Release x64)
         id: build-app
