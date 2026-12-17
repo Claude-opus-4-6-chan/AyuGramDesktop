@@ -195,6 +195,14 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: ${{ runner.OS }}-x64-libs-release-partial-${{ github.run_id }}
 
+      - name: Quick free disk space on C (fast, ~20 GB)
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "C:\ghcup", "C:\vcpkg", "C:\Program Files\LLVM" -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('Quick C: cleanup: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
       - name: Restore Ninja app build cache
         id: restore-app-build
         uses: actions/cache/restore@v4
