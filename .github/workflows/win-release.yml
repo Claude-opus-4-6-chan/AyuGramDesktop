@@ -21,19 +21,6 @@ jobs:
         shell: cmd
 
     steps:
-      - name: Clean up preinstalled software
-        shell: pwsh
-        run: |
-          $before = (Get-PSDrive C).Free / 1GB
-          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
-          wsl --shutdown 2> $null
-          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
-          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
-          exit 0
-
       - name: Prepare directories
         run: |
           mkdir %userprofile%\TBuild\Libraries\win64
@@ -91,7 +78,9 @@ jobs:
         shell: bash
         run: |
           CACHE_KEY="$(sha256sum "$TBUILD/$REPO_NAME/$PREPARE_PATH" | awk '{ print $1 }')"
+          APP_CACHE_KEY="${CACHE_KEY#\\}"
           echo "CACHE_KEY=$CACHE_KEY" >> $GITHUB_ENV
+          echo "APP_CACHE_KEY=$APP_CACHE_KEY" >> $GITHUB_ENV
 
       - name: Setup MSVC x64 (toolset 14.44)
         uses: Eden-CI/msvc-dev-cmd@master
@@ -120,6 +109,20 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: ${{ runner.OS }}-x64-libs-release-${{ env.CACHE_KEY }}
           restore-keys: ${{ runner.OS }}-x64-libs-release-
+
+      - name: Clean up preinstalled software (only on cold library build)
+        if: steps.restore-libs.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
 
       - name: Prune partial intermediates before prepare
         if: steps.restore-libs.outputs.cache-hit != 'true'
@@ -197,10 +200,38 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
-          key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-${{ github.sha }}
+          key: ${{ runner.OS }}-x64-app-build-${{ env.APP_CACHE_KEY }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-
+            ${{ runner.OS }}-x64-app-build-${{ env.APP_CACHE_KEY }}-
             ${{ runner.OS }}-x64-app-build-
+
+      - name: Touch files changed since cached Ninja build
+        if: steps.restore-app-build.outputs.cache-matched-key != ''
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, subprocess, time
+          root = os.path.join(os.environ["TBUILD"], os.environ["REPO_NAME"])
+          sha_file = os.path.join(root, "out", ".cached_sha")
+          if not os.path.isfile(sha_file):
+              print("No .cached_sha marker; using git mtime")
+              raise SystemExit(0)
+          base_sha = open(sha_file, encoding="utf-8").read().strip()
+          if not base_sha:
+              raise SystemExit(0)
+          out = subprocess.check_output(
+              ["git", "-C", root, "diff", "--name-only", base_sha, "HEAD"],
+              text=True, encoding="utf-8", errors="replace",
+          )
+          now = time.time()
+          n = 0
+          for rel in out.splitlines():
+              p = os.path.join(root, rel.strip().replace("/", os.sep))
+              if os.path.isfile(p):
+                  os.utime(p, (now, now))
+                  n += 1
+          print(f"Touched {n} files changed since {base_sha[:8]}")
+          PY
 
       - name: Configure and build AyuGramDesktop (Release x64)
         id: build-app
@@ -238,12 +269,15 @@ jobs:
           }
           Get-ChildItem artifact\ -Recurse
 
-      - name: Prune executable before saving Ninja build cache
-        if: always() && steps.build-app.outcome != 'skipped'
+      - name: Prune executable and record SHA before saving Ninja build cache
+        if: steps.build-app.outcome == 'success' || (failure() && steps.build-app.outcome == 'failure' && steps.restore-app-build.outputs.cache-matched-key == '')
         shell: pwsh
         run: |
           $outDir = "$env:TBUILD\$env:REPO_NAME\out"
           Remove-Item "$outDir\Release\AyuGram.exe", "$outDir\Release\*.pdb", "$outDir\Release\*.ilk" -Force -ErrorAction SilentlyContinue
+          if (Test-Path $outDir) {
+            Set-Content -Path "$outDir\.cached_sha" -Value $env:GITHUB_SHA -NoNewline
+          }
           exit 0
 
       - name: Save Ninja app build cache (complete)
@@ -252,15 +286,15 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
-          key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-${{ github.sha }}
+          key: ${{ runner.OS }}-x64-app-build-${{ env.APP_CACHE_KEY }}-${{ github.sha }}
 
-      - name: Save Ninja app build cache (partial on failure)
-        if: failure() && steps.build-app.outcome == 'failure'
+      - name: Save Ninja app build cache (partial on cold failure)
+        if: failure() && steps.build-app.outcome == 'failure' && steps.restore-app-build.outputs.cache-matched-key == ''
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
-          key: ${{ runner.OS }}-x64-app-build-${{ env.CACHE_KEY }}-partial-${{ github.run_id }}
+          key: ${{ runner.OS }}-x64-app-build-${{ env.APP_CACHE_KEY }}-partial-${{ github.run_id }}
 
       - name: Upload AyuGram Release artifact
         uses: actions/upload-artifact@v4

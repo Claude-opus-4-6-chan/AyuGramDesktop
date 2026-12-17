@@ -352,7 +352,7 @@ mtpRequestId EditMessage(
 				t_bad_callback(*failPtr);
 			}
 		};
-		CommentRelay::TryRelayEditMessage(
+		(void)CommentRelay::TryRelayEditMessage(
 			item,
 			textWithEntities,
 			webpage,

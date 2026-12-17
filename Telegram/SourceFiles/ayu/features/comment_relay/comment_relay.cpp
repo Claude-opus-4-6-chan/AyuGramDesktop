@@ -1762,7 +1762,7 @@ bool IsActive() {
 		&& cfg.mainUserId != cfg.altUserId;
 }
 
-bool IsTargetChannel(ChannelData *channel, MsgId topicRootId) {
+bool IsTargetChannel(const ChannelData *channel, MsgId topicRootId) {
 	if (!channel || !channel->isMegagroup()) {
 		return false;
 	}
@@ -1809,7 +1809,7 @@ bool IsTargetChannel(ChannelData *channel, MsgId topicRootId) {
 	return false;
 }
 
-bool IsMainBypassed(ChannelData *channel) {
+bool IsMainBypassed(const ChannelData *channel) {
 	if (!channel) {
 		return false;
 	}
@@ -1835,7 +1835,7 @@ void ClearChatBypass(ChannelData *channel) {
 	}
 }
 
-bool ShouldUnlockJoinToWrite(ChannelData *channel) {
+bool ShouldUnlockJoinToWrite(const ChannelData *channel) {
 	if (!channel || channel->amIn() || !channel->joinToWrite()) {
 		return false;
 	}
@@ -1855,7 +1855,7 @@ bool ShouldUnlockJoinToWrite(ChannelData *channel) {
 	return IsAnyNonBlacklistedAltJoined(cfg, peerToChannel(channel->id));
 }
 
-bool ShouldConfirmMainJoin(ChannelData *channel) {
+bool ShouldConfirmMainJoin(const ChannelData *channel) {
 	if (!channel || channel->amIn()) {
 		return false;
 	}

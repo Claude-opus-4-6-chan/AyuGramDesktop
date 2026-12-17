@@ -150,13 +150,13 @@ void SetConfig(const Config &cfg);
 [[nodiscard]] rpl::producer<ChannelId> ChatStateUpdates();
 
 [[nodiscard]] bool IsActive();
-[[nodiscard]] bool IsTargetChannel(ChannelData *channel, MsgId topicRootId = 0);
-[[nodiscard]] bool IsMainBypassed(ChannelData *channel);
+[[nodiscard]] bool IsTargetChannel(const ChannelData *channel, MsgId topicRootId = 0);
+[[nodiscard]] bool IsMainBypassed(const ChannelData *channel);
 void ClearChatBypass(ChannelData *channel);
 
 // joinToWrite unlock & main join confirmation.
-[[nodiscard]] bool ShouldUnlockJoinToWrite(ChannelData *channel);
-[[nodiscard]] bool ShouldConfirmMainJoin(ChannelData *channel);
+[[nodiscard]] bool ShouldUnlockJoinToWrite(const ChannelData *channel);
+[[nodiscard]] bool ShouldConfirmMainJoin(const ChannelData *channel);
 [[nodiscard]] QString MainAccountName();
 
 // SendAs quick-switch integration.
