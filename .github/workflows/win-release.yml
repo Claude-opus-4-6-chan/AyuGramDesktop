@@ -210,7 +210,6 @@ jobs:
           if exist "C:\PostgreSQL" rmdir /s /q "C:\PostgreSQL" 2>nul
           if exist "C:\Program Files\MongoDB" rmdir /s /q "C:\Program Files\MongoDB" 2>nul
           if exist "C:\Program Files\MySQL" rmdir /s /q "C:\Program Files\MySQL" 2>nul
-          if exist "C:\tools" rmdir /s /q "C:\tools" 2>nul
           if exist "C:\Program Files\R" rmdir /s /q "C:\Program Files\R" 2>nul
           if exist "C:\Program Files (x86)\R" rmdir /s /q "C:\Program Files (x86)\R" 2>nul
           if exist "C:\hostedtoolcache\windows\Go" rmdir /s /q "C:\hostedtoolcache\windows\Go" 2>nul
