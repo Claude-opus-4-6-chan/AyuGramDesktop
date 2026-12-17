@@ -195,13 +195,31 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: ${{ runner.OS }}-x64-libs-release-partial-${{ github.run_id }}
 
-      - name: Quick free disk space on C (fast, ~20 GB)
-        shell: pwsh
+      - name: Quick free disk space on C (fast rmdir, ~28 GB)
         run: |
-          $before = (Get-PSDrive C).Free / 1GB
-          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "C:\ghcup", "C:\vcpkg", "C:\Program Files\LLVM" -Recurse -Force -ErrorAction SilentlyContinue
-          Write-Host ('Quick C: cleanup: {0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
-          exit 0
+          if exist "C:\Android\android-sdk" rmdir /s /q "C:\Android\android-sdk" 2>nul
+          if exist "C:\Program Files\dotnet" rmdir /s /q "C:\Program Files\dotnet" 2>nul
+          if exist "C:\Miniconda" rmdir /s /q "C:\Miniconda" 2>nul
+          if exist "C:\msys64" rmdir /s /q "C:\msys64" 2>nul
+          if exist "C:\ghcup" rmdir /s /q "C:\ghcup" 2>nul
+          if exist "C:\cabal" rmdir /s /q "C:\cabal" 2>nul
+          if exist "C:\vcpkg" rmdir /s /q "C:\vcpkg" 2>nul
+          if exist "C:\Program Files\LLVM" rmdir /s /q "C:\Program Files\LLVM" 2>nul
+          if exist "C:\ProgramData\Package Cache" rmdir /s /q "C:\ProgramData\Package Cache" 2>nul
+          if exist "C:\Program Files\PostgreSQL" rmdir /s /q "C:\Program Files\PostgreSQL" 2>nul
+          if exist "C:\PostgreSQL" rmdir /s /q "C:\PostgreSQL" 2>nul
+          if exist "C:\Program Files\MongoDB" rmdir /s /q "C:\Program Files\MongoDB" 2>nul
+          if exist "C:\Program Files\MySQL" rmdir /s /q "C:\Program Files\MySQL" 2>nul
+          if exist "C:\tools" rmdir /s /q "C:\tools" 2>nul
+          if exist "C:\Program Files\R" rmdir /s /q "C:\Program Files\R" 2>nul
+          if exist "C:\Program Files (x86)\R" rmdir /s /q "C:\Program Files (x86)\R" 2>nul
+          if exist "C:\hostedtoolcache\windows\Go" rmdir /s /q "C:\hostedtoolcache\windows\Go" 2>nul
+          if exist "C:\hostedtoolcache\windows\Ruby" rmdir /s /q "C:\hostedtoolcache\windows\Ruby" 2>nul
+          if exist "C:\hostedtoolcache\windows\PyPy" rmdir /s /q "C:\hostedtoolcache\windows\PyPy" 2>nul
+          if exist "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" rmdir /s /q "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul
+          if exist "C:\hostedtoolcache\windows\NuGet" rmdir /s /q "C:\hostedtoolcache\windows\NuGet" 2>nul
+          powershell -NoProfile -Command "Write-Host ('C: free after cleanup: {0:N1} GB' -f ((Get-PSDrive C).Free / 1GB))"
+          exit /b 0
 
       - name: Restore Ninja app build cache
         id: restore-app-build
